@@ -93,11 +93,28 @@ class ProtCTFAssign(ProtCTFMicrographs):
         outputParts = self._createSetOfParticles()
         outputParts.copyInfo(inputSet)
         outputParts.setHasCTF(True)
+        self.nDiscarded = 0
 
         if isinstance(inputCTF, emobj.SetOfParticles):
-            outputParts.copyItems(inputSet,
-                                  itemDataIterator=inputCTF.iterItems(),
-                                  updateItemCallback=self._updateItem)
+            # Match particles by objId instead of by position, so the correct CTF
+            # is assigned even when the CTF set differs in size or order from
+            # the input set.
+            inputCTF.load()  # keep the db connection open while looking up by id
+            missing = set()  # Report missing particles only once
+            for particle in inputSet:
+                if not particle.isEnabled():
+                    continue
+                ctfParticle = inputCTF[particle.getObjId()]
+                if ctfParticle is None:
+                    self.nDiscarded += 1
+                    if particle.getObjId() not in missing:
+                        self.warning("Discarding particle with objId: %s, no CTF found"
+                                     " in the input CTF set." % particle.getObjId())
+                        missing.add(particle.getObjId())
+                else:
+                    newParticle = particle.clone()
+                    newParticle.setCTF(ctfParticle.getCTF())
+                    outputParts.append(newParticle)
         else:
             ctfDict = {}
             firstCoord = inputSet.getFirstItem().getCoordinate()
@@ -171,7 +188,12 @@ class ProtCTFAssign(ProtCTFMicrographs):
     # --------------------------- INFO functions ------------------------------
     def _summary(self):
         summary = []
-        return summary    
+        if hasattr(self, 'outputParticles'):
+            summary.append("Assigned CTF to %s particles." % self.outputParticles.getSize())
+            if getattr(self, 'nDiscarded', 0) > 0:
+                summary.append("%s particles were discarded because no CTF with the "
+                               "same objId was found in the input CTF set." % self.nDiscarded)
+        return summary
     
     def _methods(self):
         return []
@@ -196,6 +218,3 @@ class ProtCTFAssign(ProtCTFMicrographs):
     # --------------------------- UTILS functions -----------------------------
     def _stepsCheck(self):
         pass
-
-    def _updateItem(self, item, row):
-        item.setCTF(row.getCTF())
