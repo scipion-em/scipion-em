@@ -261,9 +261,18 @@ def getJavaVersion():
 
     if javaVersion is None:
         version = subprocess.check_output([getJavaBin(), '-version'], stderr=subprocess.STDOUT)
-        javaVersion = int(version.decode("utf-8").split('"')[1].split('.')[0])
+        javaVersion = parseJavaVersion(version.decode("utf-8", errors="replace"))
 
     return javaVersion
+
+
+def parseJavaVersion(text):
+    """ The major number of 'java -version' (its first number between quotes): "1.8.0_292" -> 1, "17.0.2" -> 17,
+    "20-internal" -> 20 (builds such as conda's add words after it). A version it cannot read is taken as a
+    recent one, whose arguments every Java since 10 takes. """
+    import re
+    found = re.search(r'"(\d+)', text or "")
+    return int(found.group(1)) if found else 10
 def getJavaBin():
 
     if emConfig.JAVA_HOME:
